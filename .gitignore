@@ -1,0 +1,52 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### Operating System Files ###
+Thumbs.db
+db.db
+Desktop.ini
+.DS_Store
+.AppleDouble
+.LSOverride
+
+### Application Configurations & Secrets ###
+# Ignore files containing local database passwords, API keys, etc.
+**/application-local.properties
+**/application-local.yml
+# If you keep your main config clean, you don't have to ignore it,
+# but keep your secrets out of application.properties / application.yml!
+
+### Log Files ###
+*.log
+logs/

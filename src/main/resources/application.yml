@@ -1,0 +1,14 @@
+spring:
+  profiles:
+    active: local # Tells Spring to look for application-local.yml by default
+
+  # General JPA configurations that don't change between environments
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+        validator:
+          apply_to_ddl: false
+    show-sql: true
