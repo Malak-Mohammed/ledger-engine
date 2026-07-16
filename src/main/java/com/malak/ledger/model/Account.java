@@ -1,4 +1,4 @@
-package com.malak.ledger.domain;
+package com.malak.ledger.model;
 
 import jakarta.persistence.*;
 import java.time.Instant;

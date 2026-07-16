@@ -1,7 +1,7 @@
 package com.malak.ledger.service;
 
-import com.malak.ledger.domain.JournalEntry;
-import com.malak.ledger.domain.Transaction;
+import com.malak.ledger.model.JournalEntry;
+import com.malak.ledger.model.Transaction;
 import com.malak.ledger.repository.TransactionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +46,6 @@ public class LedgerService {
             }
         }
 
-        // Enforce the Golden Rule: Sum of Debits must equal Sum of Credits
         if (debitSum.compareTo(creditSum) != 0) {
             throw new IllegalArgumentException(
                     String.format("Transaction is unbalanced. Total Debits: %s, Total Credits: %s", debitSum, creditSum)

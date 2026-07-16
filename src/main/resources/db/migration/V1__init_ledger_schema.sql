@@ -12,6 +12,7 @@ CREATE TABLE transactions (
                               id UUID PRIMARY KEY,
                               description VARCHAR(500),
                               reference_id VARCHAR(255),
+                              idempotency_key VARCHAR(255) NOT NULL UNIQUE,
                               posted_at TIMESTAMP WITH TIME ZONE NOT NULL,
                               created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );

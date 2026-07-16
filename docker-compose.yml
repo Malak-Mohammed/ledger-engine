@@ -11,5 +11,11 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data  # <-- FIXED
 
+  ledger-redis:
+    image: redis:alpine
+    container_name: ledger-redis
+    ports:
+      - "6379:6379"
+
 volumes:
   postgres_data:

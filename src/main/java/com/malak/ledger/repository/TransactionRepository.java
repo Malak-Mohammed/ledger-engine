@@ -1,6 +1,6 @@
 package com.malak.ledger.repository;
 
-import com.malak.ledger.domain.Transaction;
+import com.malak.ledger.model.Transaction;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import java.util.UUID;
