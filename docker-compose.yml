@@ -9,13 +9,36 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ledger_db
     volumes:
-      - postgres_data:/var/lib/postgresql/data  # <-- FIXED
+      - postgres_data:/var/lib/postgresql/data
 
   ledger-redis:
     image: redis:alpine
     container_name: ledger-redis
     ports:
       - "6379:6379"
+
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: ledger-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      # Configure Kafka to run in KRaft (ZooKeeper-less) mode
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@localhost:9093'
+      KAFKA_LISTENERS: 'PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://localhost:9092'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT'
+      # Metadata Log Directory for KRaft state
+      KAFKA_LOG_DIRS: '/tmp/kraft-combined-logs'
+      # Unique Cluster ID required for KRaft initialization
+      CLUSTER_ID: 'MkU3OEVBNTcwNTg3MDRkQk'
+      # Set partitions offsets replication to 1 since we are running a single-node development broker
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
 
 volumes:
   postgres_data:

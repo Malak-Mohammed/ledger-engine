@@ -1,5 +1,6 @@
 package com.malak.ledger.service;
 
+import com.malak.ledger.dto.TransactionEvent;
 import com.malak.ledger.model.Account;
 import com.malak.ledger.model.JournalEntry;
 import com.malak.ledger.model.Transaction;
@@ -19,13 +20,16 @@ public class TransferService {
     private final AccountRepository accountRepository;
     private final JournalEntryRepository journalEntryRepository;
     private final TransactionRepository transactionRepository;
+    private final KafkaProducerService kafkaProducerService; // Added
 
     public TransferService(AccountRepository accountRepository,
                            JournalEntryRepository journalEntryRepository,
-                           TransactionRepository transactionRepository) {
+                           TransactionRepository transactionRepository,
+                           KafkaProducerService kafkaProducerService) { // Added
         this.accountRepository = accountRepository;
         this.journalEntryRepository = journalEntryRepository;
         this.transactionRepository = transactionRepository;
+        this.kafkaProducerService = kafkaProducerService; // Added
     }
 
     @Transactional
@@ -54,29 +58,40 @@ public class TransferService {
 
         // 3. Create the Transaction Envelope
         Transaction tx = new Transaction();
-        tx.setId(UUID.randomUUID());
+        UUID txId = UUID.randomUUID();
+        tx.setId(txId);
         tx.setIdempotencyKey(idempotencyKey);
         tx.setDescription(reference);
         tx.setPostedAt(Instant.now());
 
         // 4. Create Double-Entry Journal Entries
-        // To pull money FROM an ASSET account, we must CREDIT it (decrease)
-        JournalEntry creditFrom = new JournalEntry();
-        creditFrom.setId(UUID.randomUUID());
-        creditFrom.setAccount(fromAccount);
-        creditFrom.setAmount(amount);
-        creditFrom.setDirection(JournalEntry.EntryDirection.CREDIT); // Changed to CREDIT to reduce source
-        tx.addEntry(creditFrom);
+        // Credit the source (fromAccount) to DECREASE its balance
+        JournalEntry credit = new JournalEntry();
+        credit.setId(UUID.randomUUID());
+        credit.setAccount(fromAccount);
+        credit.setAmount(amount);
+        credit.setDirection(JournalEntry.EntryDirection.CREDIT);
+        tx.addEntry(credit);
 
-        // To push money INTO an ASSET account, we must DEBIT it (increase)
-        JournalEntry debitTo = new JournalEntry();
-        debitTo.setId(UUID.randomUUID());
-        debitTo.setAccount(toAccount);
-        debitTo.setAmount(amount);
-        debitTo.setDirection(JournalEntry.EntryDirection.DEBIT); // Changed to DEBIT to increase destination
-        tx.addEntry(debitTo);
-
+// Debit the destination (toAccount) to INCREASE its balance
+        JournalEntry debit = new JournalEntry();
+        debit.setId(UUID.randomUUID());
+        debit.setAccount(toAccount);
+        debit.setAmount(amount);
+        debit.setDirection(JournalEntry.EntryDirection.DEBIT);
+        tx.addEntry(debit);
         // Saves everything cascadingly
         transactionRepository.save(tx);
+
+        // 5. Fire event to Kafka asynchronously for downstream systems
+        TransactionEvent event = new TransactionEvent(
+                txId,
+                fromAccountId,
+                toAccountId,
+                amount,
+                reference,
+                tx.getPostedAt()
+        );
+        kafkaProducerService.publishTransactionEvent(event);
     }
 }
