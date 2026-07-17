@@ -28,4 +28,19 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, UUID
         WHERE j.account.id = :accountId
     """)
     BigDecimal getBalanceByAccountId(@Param("accountId") UUID accountId);
+
+    // --- ADD THIS QUERY FOR RECONCILIATION ---
+    @Query("""
+        SELECT COALESCE(
+            SUM(
+                CASE 
+                    WHEN j.direction = 'DEBIT' THEN j.amount 
+                    WHEN j.direction = 'CREDIT' THEN -j.amount 
+                    ELSE 0 
+                END
+            ), 0
+        ) 
+        FROM JournalEntry j
+    """)
+    BigDecimal getSystemWideDoubleEntryDifference();
 }
