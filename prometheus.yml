@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s # Scrape metrics every 5 seconds for responsive debugging
+
+scrape_configs:
+  - job_name: 'ledger-engine'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      # host.docker.internal allows Prometheus inside Docker to connect to your host machine's port 8081
+      - targets: ['host.docker.internal:8081']
+        labels:
+          application: 'ledger-engine'
