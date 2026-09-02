@@ -1,12 +1,17 @@
 package com.malak.ledger.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.malak.ledger.dto.TransactionEvent;
 import com.malak.ledger.model.Account;
 import com.malak.ledger.model.JournalEntry;
+import com.malak.ledger.model.OutboxEvent;
 import com.malak.ledger.model.Transaction;
 import com.malak.ledger.repository.AccountRepository;
 import com.malak.ledger.repository.JournalEntryRepository;
+import com.malak.ledger.repository.OutboxEventRepository;
 import com.malak.ledger.repository.TransactionRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,19 +22,24 @@ import java.util.UUID;
 @Service
 public class TransferService {
 
+    private static final Logger log = LoggerFactory.getLogger(TransferService.class);
+
     private final AccountRepository accountRepository;
     private final JournalEntryRepository journalEntryRepository;
     private final TransactionRepository transactionRepository;
-    private final KafkaProducerService kafkaProducerService; // Added
+    private final OutboxEventRepository outboxEventRepository;
+    private final ObjectMapper objectMapper;
 
     public TransferService(AccountRepository accountRepository,
                            JournalEntryRepository journalEntryRepository,
                            TransactionRepository transactionRepository,
-                           KafkaProducerService kafkaProducerService) { // Added
+                           OutboxEventRepository outboxEventRepository,
+                           ObjectMapper objectMapper) {
         this.accountRepository = accountRepository;
         this.journalEntryRepository = journalEntryRepository;
         this.transactionRepository = transactionRepository;
-        this.kafkaProducerService = kafkaProducerService; // Added
+        this.outboxEventRepository = outboxEventRepository;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -73,25 +83,41 @@ public class TransferService {
         credit.setDirection(JournalEntry.EntryDirection.CREDIT);
         tx.addEntry(credit);
 
-// Debit the destination (toAccount) to INCREASE its balance
+        // Debit the destination (toAccount) to INCREASE its balance
         JournalEntry debit = new JournalEntry();
         debit.setId(UUID.randomUUID());
         debit.setAccount(toAccount);
         debit.setAmount(amount);
         debit.setDirection(JournalEntry.EntryDirection.DEBIT);
         tx.addEntry(debit);
+
         // Saves everything cascadingly
         transactionRepository.save(tx);
 
-        // 5. Fire event to Kafka asynchronously for downstream systems
-        TransactionEvent event = new TransactionEvent(
-                txId,
-                fromAccountId,
-                toAccountId,
-                amount,
-                reference,
-                tx.getPostedAt()
-        );
-        kafkaProducerService.publishTransactionEvent(event);
+        // 5. Transactional Outbox: Persist event inside the same DB transaction
+        try {
+            TransactionEvent event = new TransactionEvent(
+                    txId,
+                    fromAccountId,
+                    toAccountId,
+                    amount,
+                    reference,
+                    tx.getPostedAt()
+            );
+
+            String payloadJson = objectMapper.writeValueAsString(event);
+            OutboxEvent outboxEvent = new OutboxEvent(
+                    UUID.randomUUID(),
+                    "Transaction",
+                    txId.toString(),
+                    "TRANSACTION_CREATED",
+                    payloadJson
+            );
+
+            outboxEventRepository.save(outboxEvent);
+        } catch (Exception e) {
+            log.error("Failed to write outbox event for txId={}: {}", txId, e.getMessage(), e);
+            throw new IllegalStateException("Failed to serialize transaction event for outbox", e);
+        }
     }
 }

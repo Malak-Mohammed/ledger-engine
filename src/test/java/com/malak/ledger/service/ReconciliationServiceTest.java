@@ -36,9 +36,9 @@ public class ReconciliationServiceTest {
 
     @BeforeEach
     void setUp() {
-        journalEntryRepository.deleteAll();
-        transactionRepository.deleteAll();
-        accountRepository.deleteAll();
+        journalEntryRepository.deleteAllInBatch();
+        transactionRepository.deleteAllInBatch();
+        accountRepository.deleteAllInBatch();
     }
 
     @Test
