@@ -45,3 +45,16 @@ spring:
         spring.json.value.default.type: com.malak.ledger.dto.TransactionEvent
         spring.json.trusted.packages: "com.malak.ledger.dto"
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    prometheus:
+      enabled: true
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ledger-engine

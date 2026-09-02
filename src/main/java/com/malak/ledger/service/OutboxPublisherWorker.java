@@ -4,58 +4,82 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.malak.ledger.dto.TransactionEvent;
 import com.malak.ledger.model.OutboxEvent;
 import com.malak.ledger.repository.OutboxEventRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.logging.Logger;
 
 @Service
 public class OutboxPublisherWorker {
 
-    private static final Logger log = LoggerFactory.getLogger(OutboxPublisherWorker.class);
-    private static final int MAX_RETRIES = 3;
+    private static final Logger log = Logger.getLogger(OutboxPublisherWorker.class.getName());
 
-    private final OutboxEventRepository outboxEventRepository;
-    private final KafkaProducerService kafkaProducerService;
+    private final OutboxEventRepository repository;
+    private final KafkaProducerService kafkaProducer;
     private final ObjectMapper objectMapper;
 
-    public OutboxPublisherWorker(OutboxEventRepository outboxEventRepository,
-                                 KafkaProducerService kafkaProducerService,
-                                 ObjectMapper objectMapper) {
-        this.outboxEventRepository = outboxEventRepository;
-        this.kafkaProducerService = kafkaProducerService;
+    private final Counter dlqCounter;
+    private final Timer publishTimer;
+
+    public OutboxPublisherWorker(OutboxEventRepository repository,
+                                 KafkaProducerService kafkaProducer,
+                                 ObjectMapper objectMapper,
+                                 MeterRegistry registry) {
+        this.repository = repository;
+        this.kafkaProducer = kafkaProducer;
         this.objectMapper = objectMapper;
+
+        // Counter for DLQ Escalations
+        this.dlqCounter = Counter.builder("outbox.events.dlq.total")
+                .description("Total number of outbox events moved to DEAD_LETTER status")
+                .register(registry);
+
+        // Timer for Event Processing Latency
+        this.publishTimer = Timer.builder("outbox.publish.latency.seconds")
+                .description("Time spent attempting to publish outbox events")
+                .register(registry);
+
+        // Gauge for Queue Depth (scraped dynamically)
+        Gauge.builder("outbox.queue.depth", repository, repo -> repo.countByStatus(OutboxEvent.EventStatus.PENDING))
+                .description("Number of outbox events currently in PENDING state")
+                .register(registry);
     }
 
-    @Scheduled(fixedDelay = 1000)
+    @Scheduled(fixedDelay = 2000)
     public void processOutboxEvents() {
-        List<OutboxEvent> pendingEvents = outboxEventRepository
-                .findTop50ByStatusOrderByCreatedAtAsc(OutboxEvent.EventStatus.PENDING);
+        List<OutboxEvent> pendingEvents = repository.findByStatusLimit(OutboxEvent.EventStatus.PENDING, 50);
 
         for (OutboxEvent event : pendingEvents) {
-            try {
-                TransactionEvent txEvent = objectMapper.readValue(event.getPayload(), TransactionEvent.class);
-                kafkaProducerService.publishTransactionEvent(txEvent);
+            publishTimer.record(() -> processSingleEvent(event));
+        }
+    }
 
-                event.setStatus(OutboxEvent.EventStatus.SENT);
-                event.setLastError(null);
-                outboxEventRepository.save(event);
-            } catch (Exception e) {
-                int nextRetry = event.getRetryCount() + 1;
-                event.setRetryCount(nextRetry);
-                event.setLastError(e.getMessage());
+    private void processSingleEvent(OutboxEvent event) {
+        try {
+            TransactionEvent txEvent = objectMapper.readValue(event.getPayload(), TransactionEvent.class);
+            kafkaProducer.publishTransactionEvent(txEvent);
 
-                if (nextRetry >= MAX_RETRIES) {
-                    event.setStatus(OutboxEvent.EventStatus.DEAD_LETTER);
-                    log.error("Outbox event id={} moved to DEAD_LETTER after {} failed attempts", event.getId(), MAX_RETRIES);
-                } else {
-                    log.warn("Failed attempt {}/{} for outbox event id={}: {}", nextRetry, MAX_RETRIES, event.getId(), e.getMessage());
-                }
+            event.setStatus(OutboxEvent.EventStatus.SENT);
+            event.setLastError(null);
+        } catch (Exception e) {
+            int newRetryCount = event.getRetryCount() + 1;
+            event.setRetryCount(newRetryCount);
+            event.setLastError(e.getMessage());
 
-                outboxEventRepository.save(event);
+            if (newRetryCount >= 3) {
+                event.setStatus(OutboxEvent.EventStatus.DEAD_LETTER);
+                dlqCounter.increment();
+                log.severe("Outbox event " + event.getId() + " transitioned to DEAD_LETTER");
+            } else {
+                event.setStatus(OutboxEvent.EventStatus.PENDING);
             }
+        } finally {
+            repository.save(event);
         }
     }
 }

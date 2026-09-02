@@ -5,6 +5,8 @@ import com.malak.ledger.controller.AdminOutboxController;
 import com.malak.ledger.dto.TransactionEvent;
 import com.malak.ledger.model.OutboxEvent;
 import com.malak.ledger.repository.OutboxEventRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +44,13 @@ class OutboxDlqTest {
 
     @BeforeEach
     void setUp() {
-        outboxPublisherWorker = new OutboxPublisherWorker(outboxEventRepository, kafkaProducerService, objectMapper);
+        MeterRegistry meterRegistry = new SimpleMeterRegistry();
+        outboxPublisherWorker = new OutboxPublisherWorker(
+                outboxEventRepository,
+                kafkaProducerService,
+                objectMapper,
+                meterRegistry
+        );
     }
 
     @Test
@@ -52,7 +60,7 @@ class OutboxDlqTest {
         UUID sourceAcc = UUID.randomUUID();
         UUID targetAcc = UUID.randomUUID();
 
-        // 1. TransactionEvent matches (UUID, UUID, UUID, BigDecimal, String, Instant)
+        // 1. Create TransactionEvent
         TransactionEvent txEvent = new TransactionEvent(
                 eventId,
                 sourceAcc,
@@ -63,7 +71,7 @@ class OutboxDlqTest {
         );
         String payload = objectMapper.writeValueAsString(txEvent);
 
-        // 2. OutboxEvent matches your exact 5-arg constructor
+        // 2. Instantiate OutboxEvent using 5-arg constructor
         OutboxEvent event = new OutboxEvent(
                 eventId,
                 "ACCOUNT",
@@ -78,7 +86,7 @@ class OutboxDlqTest {
         doThrow(new RuntimeException("Kafka Broker Unavailable"))
                 .when(kafkaProducerService).publishTransactionEvent(any(TransactionEvent.class));
 
-        // 4. Process attempts 1 & 2 -> Event stays PENDING with incremented retries
+        // 4. Process attempts 1 & 2 -> Event stays PENDING
         outboxPublisherWorker.processOutboxEvents();
         OutboxEvent retry1 = outboxEventRepository.findById(eventId).orElseThrow();
         assertEquals(1, retry1.getRetryCount());
