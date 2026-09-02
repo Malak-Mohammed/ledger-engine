@@ -15,6 +15,7 @@ import java.util.List;
 public class OutboxPublisherWorker {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisherWorker.class);
+    private static final int MAX_RETRIES = 3;
 
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaProducerService kafkaProducerService;
@@ -28,7 +29,7 @@ public class OutboxPublisherWorker {
         this.objectMapper = objectMapper;
     }
 
-    @Scheduled(fixedDelay = 1000) // Poll every 1 second
+    @Scheduled(fixedDelay = 1000)
     public void processOutboxEvents() {
         List<OutboxEvent> pendingEvents = outboxEventRepository
                 .findTop50ByStatusOrderByCreatedAtAsc(OutboxEvent.EventStatus.PENDING);
@@ -39,9 +40,21 @@ public class OutboxPublisherWorker {
                 kafkaProducerService.publishTransactionEvent(txEvent);
 
                 event.setStatus(OutboxEvent.EventStatus.SENT);
+                event.setLastError(null);
                 outboxEventRepository.save(event);
             } catch (Exception e) {
-                log.error("Failed to publish outbox event id={}: {}", event.getId(), e.getMessage());
+                int nextRetry = event.getRetryCount() + 1;
+                event.setRetryCount(nextRetry);
+                event.setLastError(e.getMessage());
+
+                if (nextRetry >= MAX_RETRIES) {
+                    event.setStatus(OutboxEvent.EventStatus.DEAD_LETTER);
+                    log.error("Outbox event id={} moved to DEAD_LETTER after {} failed attempts", event.getId(), MAX_RETRIES);
+                } else {
+                    log.warn("Failed attempt {}/{} for outbox event id={}: {}", nextRetry, MAX_RETRIES, event.getId(), e.getMessage());
+                }
+
+                outboxEventRepository.save(event);
             }
         }
     }

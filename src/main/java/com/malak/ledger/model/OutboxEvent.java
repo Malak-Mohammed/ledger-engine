@@ -9,7 +9,7 @@ import java.util.UUID;
 public class OutboxEvent {
 
     public enum EventStatus {
-        PENDING, SENT, FAILED
+        PENDING, SENT, FAILED, DEAD_LETTER
     }
 
     @Id
@@ -31,6 +31,12 @@ public class OutboxEvent {
     @Column(nullable = false)
     private EventStatus status = EventStatus.PENDING;
 
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount = 0;
+
+    @Column(name = "last_error", columnDefinition = "TEXT")
+    private String lastError;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -44,6 +50,7 @@ public class OutboxEvent {
         this.payload = payload;
     }
 
+    // Getters and Setters
     public UUID getId() { return id; }
     public String getAggregateType() { return aggregateType; }
     public String getAggregateId() { return aggregateId; }
@@ -51,5 +58,9 @@ public class OutboxEvent {
     public String getPayload() { return payload; }
     public EventStatus getStatus() { return status; }
     public void setStatus(EventStatus status) { this.status = status; }
+    public int getRetryCount() { return retryCount; }
+    public void setRetryCount(int retryCount) { this.retryCount = retryCount; }
+    public String getLastError() { return lastError; }
+    public void setLastError(String lastError) { this.lastError = lastError; }
     public Instant getCreatedAt() { return createdAt; }
 }
